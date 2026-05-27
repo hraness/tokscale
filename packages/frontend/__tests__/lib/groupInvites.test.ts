@@ -4,6 +4,9 @@ const mockState = vi.hoisted(() => {
   const pendingRows: Array<Record<string, unknown>> = [];
   let claimedRows: Array<Record<string, unknown>> = [];
 
+  // inviterRows: default to owner role so existing tests pass without change
+  const inviterRows: Array<Record<string, unknown>> = [{ role: "owner" }];
+
   const tables = {
     groupInvites: {
       id: "groupInvites.id",
@@ -21,6 +24,7 @@ const mockState = vi.hoisted(() => {
     groupMembers: {
       groupId: "groupMembers.groupId",
       userId: "groupMembers.userId",
+      role: "groupMembers.role",
     },
     groups: {
       id: "groups.id",
@@ -36,6 +40,13 @@ const mockState = vi.hoisted(() => {
   const innerJoin = vi.fn(() => ({ where }));
   const from = vi.fn(() => ({ innerJoin }));
 
+  // tx.select used by the inviter re-check (B1).
+  // Chain: tx.select().from().where().limit().for("update")
+  const txForUpdate = vi.fn(async () => inviterRows);
+  const txLimit = vi.fn(() => ({ for: txForUpdate }));
+  const txWhere = vi.fn(() => ({ limit: txLimit }));
+  const txFrom = vi.fn(() => ({ where: txWhere }));
+
   const claimReturning = vi.fn(async () => claimedRows);
   const updateWhere = vi.fn(() => ({ returning: claimReturning }));
   const updateSet = vi.fn(() => ({ where: updateWhere }));
@@ -44,6 +55,7 @@ const mockState = vi.hoisted(() => {
   const insertValues = vi.fn(() => ({ onConflictDoNothing }));
 
   const tx = {
+    select: vi.fn(() => ({ from: txFrom })),
     update: vi.fn(() => ({ set: updateSet })),
     insert: vi.fn(() => ({ values: insertValues })),
   };
@@ -67,9 +79,13 @@ const mockState = vi.hoisted(() => {
     claimReturning,
     insertValues,
     onConflictDoNothing,
+    inviterRows,
     reset() {
       pendingRows.length = 0;
       claimedRows = [];
+      // restore default inviter row (owner) so existing tests keep passing
+      inviterRows.length = 0;
+      inviterRows.push({ role: "owner" });
       and.mockClear();
       eq.mockClear();
       gt.mockClear();
@@ -77,8 +93,13 @@ const mockState = vi.hoisted(() => {
       where.mockClear();
       innerJoin.mockClear();
       from.mockClear();
+      txForUpdate.mockClear();
+      txLimit.mockClear();
+      txWhere.mockClear();
+      txFrom.mockClear();
       db.select.mockClear();
       db.transaction.mockClear();
+      tx.select.mockClear();
       tx.update.mockClear();
       tx.insert.mockClear();
       updateSet.mockClear();
